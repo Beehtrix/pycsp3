@@ -1322,6 +1322,12 @@ class PartialConstraint:  # constraint whose condition has not been given such a
     def __init__(self, constraint):
         self.constraint = constraint
 
+    def _check_value(self):
+        # a component without a value (such as Cumulative or Flow) cannot be a term of an expression; it must be subject to a condition (#352)
+        if not isinstance(self.constraint, ConstraintWithCondition):
+            error("The component " + str(self) + " has no value: it cannot be a term of an expression; subject it directly to a condition, as in "
+                  + str(self.constraint.name).capitalize() + "(...) <= 2")
+
     @staticmethod
     def complete(c):
         # the constraint c, now with its condition; a count (or a number of distinct values) whose result is known when compiling is a constant
@@ -1354,7 +1360,9 @@ class PartialConstraint:  # constraint whose condition has not been given such a
         return auxiliary().replace_partial_constraint(other)
 
     def _simplify_operation(self, other):
-        assert isinstance(self.constraint, ConstraintWithCondition)
+        self._check_value()
+        if isinstance(other, PartialConstraint):
+            other._check_value()
         if isinstance(other, int):
             return auxiliary().replace_partial_constraint(self), other
         if isinstance(self.constraint, ConstraintSum) and (not isinstance(other, PartialConstraint) or isinstance(other.constraint, ConstraintSum)):
@@ -1764,6 +1772,7 @@ class _Auxiliary:
 
     def replace_partial_constraint(self, pc):
         assert isinstance(pc, PartialConstraint)
+        pc._check_value()
         if isinstance(pc.constraint, (ConstraintMaximumArg, ConstraintMinimumArg)) and len(pc.constraint.attributes) == 0:
             # with rank any, the index is not unique when several terms take the extremum: it cannot be the value of an auxiliary variable
             name, value = ("MaximumArg", "largest") if isinstance(pc.constraint, ConstraintMaximumArg) else ("MinimumArg", "smallest")
@@ -1804,7 +1813,10 @@ class _Auxiliary:
         return self.replace_partial_constraint(PartialConstraint(ConstraintSum(sp.variables, sp.coeffs, None)))
 
     def replace_constraint_with_condition(self, cc):
-        assert isinstance(cc, ECtr) and isinstance(cc.constraint, ConstraintWithCondition)
+        assert isinstance(cc, ECtr)
+        if not isinstance(cc.constraint, ConstraintWithCondition):
+            error("A constraint " + str(cc.constraint.name) + " cannot be an operand of an arithmetic operator: a component "
+                  + str(cc.constraint.name).capitalize() + "() has no value; subject it directly to a condition and post it separately")
         c = cc.constraint.copy()  # the constraint can also be posted directly, or used elsewhere (#306)
         cond = c.arguments[TypeCtrArg.CONDITION].content
         op, k = cond.operator, cond.right_operand()
